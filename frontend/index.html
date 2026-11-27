@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kazan Events — Генератор случайных бронирований</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <h1>Генератор случайных бронирований</h1>
+        <p class="subtitle">
+          Создание случайных бронирований на опубликованные события Kazan Events с последующей отменой заданной доли заказов
+        </p>
+      </div>
+      <div class="status-badge" id="backendStatus">Проверка API...</div>
+    </header>
+
+    <section class="card">
+      <h2>Параметры генерации и отмены</h2>
+      <form id="generatorForm" class="form-grid" novalidate>
+        <div class="form-group">
+          <label for="requestCount">Количество запросов на бронирование</label>
+          <input type="number" id="requestCount" min="1" max="500" step="1" value="15" required />
+          <small>Целое число от 1 до 500</small>
+        </div>
+
+        <div class="form-group">
+          <label for="minTickets">Мин. билетов в одном бронировании</label>
+          <input type="number" id="minTickets" min="1" max="100" step="1" value="1" required />
+          <small>Нижняя граница диапазона (&ge; 1)</small>
+        </div>
+
+        <div class="form-group">
+          <label for="maxTickets">Макс. билетов в одном бронировании</label>
+          <input type="number" id="maxTickets" min="1" max="100" step="1" value="4" required />
+          <small>Верхняя граница диапазона (&ge; мин.)</small>
+        </div>
+
+        <div class="form-group">
+          <label for="cancelShare">Доля отменяемых бронирований (%)</label>
+          <input type="number" id="cancelShare" min="0" max="100" step="1" value="30" required />
+          <small id="cancelPreview">Будет отменено 30% от успешно созданных броней</small>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" id="startBtn" class="btn btn-primary">Запустить генерацию</button>
+          <button type="button" id="stopBtn" class="btn btn-danger hidden">Остановить</button>
+          <button type="button" id="refreshEventsBtn" class="btn btn-secondary">Обновить события</button>
+          <button type="button" id="clearLogBtn" class="btn btn-ghost">Очистить журнал</button>
+        </div>
+      </form>
+
+      <div id="validationError" class="alert alert-error hidden"></div>
+
+      <div id="progressWrapper" class="progress-wrapper hidden">
+        <div class="progress-header">
+          <span id="progressStage">Выполнение...</span>
+          <span id="progressCounter">0 / 0</span>
+        </div>
+        <div class="progress-bar">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="stats-grid">
+      <div class="stat-card">
+        <span class="stat-label">Опубликованных событий</span>
+        <strong class="stat-value" id="statEvents">—</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Создано броней</span>
+        <strong class="stat-value text-success" id="statCreated">0</strong>
+        <span class="stat-sub" id="statTicketsCreated">0 билетов</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Ошибок создания</span>
+        <strong class="stat-value text-danger" id="statFailed">0</strong>
+        <span class="stat-sub">квота / валидация / сеть</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Отменено броней</span>
+        <strong class="stat-value text-warning" id="statCancelled">0</strong>
+        <span class="stat-sub" id="statTicketsCancelled">0 билетов</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Осталось подтверждённых</span>
+        <strong class="stat-value" id="statRemaining">0</strong>
+        <span class="stat-sub" id="statActualShare">отменено 0%</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <details id="eventsDetails">
+        <summary class="details-summary">
+          <span>Доступные опубликованные события (<code>status=published</code>)</span>
+          <span class="badge" id="eventsBadge">Загрузка...</span>
+        </summary>
+        <div class="table-wrapper events-table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Название события</th>
+                <th>Жанр</th>
+                <th>Цена</th>
+                <th>Квота</th>
+                <th>Доступно</th>
+                <th>ID события</th>
+              </tr>
+            </thead>
+            <tbody id="eventsTableBody">
+              <tr class="empty-row"><td colspan="6">Загрузка событий...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Журнал операций</h2>
+        <div class="filter-group">
+          <select id="logFilter" class="select-input" aria-label="Фильтр журнала">
+            <option value="all">Все операции</option>
+            <option value="create-ok">Созданные</option>
+            <option value="cancel-ok">Отменённые</option>
+            <option value="error">Только ошибки</option>
+          </select>
+          <span class="badge" id="logCount">0 записей</span>
+        </div>
+      </div>
+
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Этап</th>
+              <th>Событие</th>
+              <th>Билетов</th>
+              <th>ID бронирования</th>
+              <th>HTTP</th>
+              <th>Результат</th>
+            </tr>
+          </thead>
+          <tbody id="logTableBody">
+            <tr class="empty-row">
+              <td colspan="7">Задайте параметры выше и нажмите «Запустить генерацию».</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
